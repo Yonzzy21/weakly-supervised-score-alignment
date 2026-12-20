@@ -261,16 +261,9 @@ This work benchmarks a strictly local 2D ResNet with \texttt{PerFrameGroupNorm},
 
 \begin{figure}[htbp]
   \centering
-  \begin{minipage}[t]{0.49\textwidth}
-    \centering
-    \includegraphics[width=\textwidth]{train_diag_ep001.png}
-  \end{minipage}
-  \hfill
-  \begin{minipage}[t]{0.49\textwidth}
-    \centering
-    \includegraphics[width=\textwidth]{train_diag_ep080.png}
-  \end{minipage}
-  \caption{Validation \texttt{SDTW} alignment diagnostics ($C$, $D$, $E$, $H$ matrices on excerpt \texttt{1788-0}) at Epoch~1 ($\text{loss}=0.1361$, left) and Epoch~80 ($\text{loss}=0.0199$, right), illustrating convergence to a sharp diagonal cost valley and clean monotonic alignment path.}
+  \includegraphics[width=0.72\textwidth]{train_diag_ep001.png}\\[6pt]
+  \includegraphics[width=0.72\textwidth]{train_diag_ep080.png}
+  \caption{Validation \texttt{SDTW} alignment diagnostics ($C$, $D$, $E$, $H$ matrices on excerpt \texttt{1788-0}) at Epoch~1 ($\text{loss}=0.1361$, top) and Epoch~80 ($\text{loss}=0.0199$, bottom), illustrating convergence to a sharp diagonal cost valley and clean monotonic alignment path.}
   \label{fig:app-train-diag}
 \end{figure}
 
