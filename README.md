@@ -1,6 +1,6 @@
 # Weakly-Supervised Score Alignment (`dDTW`)
 
-Weakly-supervised audio-to-score alignment on the **QuartSet** string quartet corpus using Differentiable Dynamic Time Warping (`dDTW`), comparing a strictly local 2D ResNet with `PerFrameGroupNorm` against a `librosa.feature.chroma_cqt` DSP baseline on full-movement subsequence localization (`subSDTW`).
+Weakly-supervised audio-to-score alignment on the **[QuartSet](https://doi.org/10.5281/zenodo.17551000)** string quartet corpus using Differentiable Dynamic Time Warping (`dDTW`), comparing a strictly local 2D ResNet with `PerFrameGroupNorm` against a `librosa.feature.chroma_cqt` DSP baseline on full-movement subsequence localization (`subSDTW`).
 
 ## Repository Structure
 
@@ -81,3 +81,11 @@ sbatch run_job.sbatch scripts/eval_repeat_all.py \
 | **2D ResNet (Repeat, $W_M=2.0$)** | **91.9%** | **0.832** | **0.930** | **0.25** |
 | CQT-chroma (Repeat, $W_M=5.0$) | 86.5% | 0.783 | 0.917 | **0.23** |
 | **2D ResNet (Repeat, $W_M=5.0$)** | **93.2%** | **0.832** | **0.932** | 0.25 |
+
+## Training Alignment Diagnostics (Sample)
+
+Validation `SDTW` diagnostics (`C`, `D`, `E`, `H` matrices on `1788-0`) showing convergence from Epoch 1 (`loss=0.1361`) to Epoch 80 (`loss=0.0199`):
+
+| Epoch 1 | Epoch 80 |
+| :---: | :---: |
+| ![Epoch 1](results/train_diag_ep001.png) | ![Epoch 80](results/train_diag_ep080.png) |
