@@ -14,7 +14,10 @@ Weakly-supervised audio-to-score alignment on the **QuartSet** string quartet co
 
 ## Setup
 
-1. Install dependencies in a CUDA-enabled PyTorch environment: `ddtw` (`cuda_cpp` backend), `librosa`, `music21`, `soundfile`, `matplotlib`, `pyyaml`.
+1. Install dependencies in a Python 3.12 CUDA environment:
+   ```bash
+   pip install -r requirements.txt
+   ```
 2. Prepare the deduplicated feature cache:
    ```bash
    python scripts/prepare_cache.py
