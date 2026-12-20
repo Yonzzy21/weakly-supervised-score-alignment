@@ -526,10 +526,14 @@ File: figures//eval_strict_80ep.png Graphic file (type bmp)
 <figures//eval_strict_80ep.png>
 File: figures//eval_repeat_80ep.png Graphic file (type bmp)
 <figures//eval_repeat_80ep.png>
+File: figures//train_diag_ep001.png Graphic file (type bmp)
+<figures//train_diag_ep001.png>
+File: figures//train_diag_ep080.png Graphic file (type bmp)
+<figures//train_diag_ep080.png>
  [9
 
-] [10] (main.aux)
+] [10] [11] (main.aux)
 Package rerunfilecheck Info: File `main.out' has not changed.
 (rerunfilecheck)             Checksum: AADD2116070E08CD0BC4CB1031967C21;3270.
  )
-Output written on main.xdv (10 pages, 47900 bytes).
+Output written on main.xdv (11 pages, 48924 bytes).

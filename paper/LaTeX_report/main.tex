@@ -242,7 +242,7 @@ This work benchmarks a strictly local 2D ResNet with \texttt{PerFrameGroupNorm},
 % =====================================================================
 \clearpage
 \appendix
-\section*{Appendix: Per-Movement Localization Plots}
+\section*{Appendix: Supplemental Plots}
 \label{sec:appendix}
 
 \begin{figure}[htbp]
@@ -257,6 +257,21 @@ This work benchmarks a strictly local 2D ResNet with \texttt{PerFrameGroupNorm},
   \includegraphics[width=0.95\textwidth]{eval_repeat_80ep.png}
   \caption{Repeat-aware \texttt{subSDTW} localization across all 8 unseen test movements (80-epoch 2D ResNet vs.\ CQT-chroma at $W_M=1.0$), showing detected musical repeats (dashed green).}
   \label{fig:app-repeat}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.49\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{train_diag_ep001.png}
+  \end{minipage}
+  \hfill
+  \begin{minipage}[t]{0.49\textwidth}
+    \centering
+    \includegraphics[width=\textwidth]{train_diag_ep080.png}
+  \end{minipage}
+  \caption{Validation \texttt{SDTW} alignment diagnostics ($C$, $D$, $E$, $H$ matrices on excerpt \texttt{1788-0}) at Epoch~1 ($\text{loss}=0.1361$, left) and Epoch~80 ($\text{loss}=0.0199$, right), illustrating convergence to a sharp diagonal cost valley and clean monotonic alignment path.}
+  \label{fig:app-train-diag}
 \end{figure}
 
 \end{document}
