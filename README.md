@@ -1,6 +1,6 @@
 # Weakly-Supervised Score Alignment (`dDTW`)
 
-Weakly-supervised audio-to-score alignment on the **[QuartSet](https://doi.org/10.5281/zenodo.17551000)** string quartet corpus using Differentiable Dynamic Time Warping (`dDTW`), comparing a strictly local 2D ResNet with `PerFrameGroupNorm` against a `librosa.feature.chroma_cqt` DSP baseline on full-movement subsequence localization (`subSDTW`).
+Weakly-supervised audio-to-score alignment on the **[QuartSet](https://zenodo.org/records/15708701)** string quartet corpus using Differentiable Dynamic Time Warping (`dDTW`), comparing a strictly local 2D ResNet with `PerFrameGroupNorm` against a `librosa.feature.chroma_cqt` DSP baseline on full-movement subsequence localization (`subSDTW`).
 
 ## Repository Structure
 
