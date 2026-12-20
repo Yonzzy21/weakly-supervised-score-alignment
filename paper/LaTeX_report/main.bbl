@@ -1,0 +1,42 @@
+\begin{thebibliography}{5}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[M{\"u}ller(2021)]{muller2021fmp}
+Meinard M{\"u}ller.
+\newblock \emph{Fundamentals of Music Processing: Using Python and Jupyter
+  Notebooks}.
+\newblock Springer, 2nd edition, 2021.
+
+\bibitem[Zeitler and M{\"u}ller(2026{\natexlab{a}})]{zeitler2026unified}
+Johannes Zeitler and Meinard M{\"u}ller.
+\newblock A unified perspective on {CTC} and soft-{DTW} using differentiable
+  {DTW}.
+\newblock \emph{IEEE Transactions on Audio, Speech and Language Processing},
+  34:\penalty0 936--951, 2026{\natexlab{a}}.
+
+\bibitem[Zeitler and M{\"u}ller(2026{\natexlab{b}})]{zeitler2026ddtw}
+Johannes Zeitler and Meinard M{\"u}ller.
+\newblock {dDTW}: A unified and efficient toolbox for differentiable sequence
+  alignment, 2026{\natexlab{b}}.
+\newblock Submitted; toolbox v0.1.2.
+
+\bibitem[Rumbold and Tzanetakis(2025)]{rumbold2025quartset}
+E.~Rumbold and George Tzanetakis.
+\newblock {QuartSet}: A string quartet dataset for transcription and source
+  separation of real instrument recordings.
+\newblock In \emph{Proceedings of the International Symposium on Computer Music
+  Multidisciplinary Research (CMMR)}, 2025.
+\newblock Zenodo dataset DOI: 10.5281/zenodo.17551000.
+
+\bibitem[Thickstun et~al.(2017)Thickstun, Harchaoui, and
+  Kakade]{thickstun2017learning}
+John Thickstun, Zaid Harchaoui, and Sham~M. Kakade.
+\newblock Learning features of music from scratch.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2017.
+
+\end{thebibliography}

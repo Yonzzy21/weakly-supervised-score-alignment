@@ -1,0 +1,49 @@
+# Base configuration for QuartSet local ResNet + dDTW experiments.
+# Submit with: sbatch train.sbatch /scratch/yd3245/projects/DeepLearning/FinalProject/configs/base_config.yaml
+
+seed: 42
+
+data:
+  data_root: "/scratch/yd3245/projects/DeepLearning/FinalProject/data"
+  target_mode: "chroma"      # "chroma" (12) or "pianoroll" (88)
+  batch_size: 8
+  num_workers: 2
+
+model:
+  time_downsample: 2         # 2 (~46 ms/frame) keeps N' >= dedup M on all 560 clips
+  channels: [32, 64, 128, 128]
+  blocks_per_layer: [2, 2, 2, 2]
+  freq_bands_out: 4
+  head_dim: 128              # Per-frame MLP hidden size (local ~1.5 s RF, no global RNN)
+  dropout: 0.2
+  norm_groups: 8
+
+loss:
+  loss_type: "sdtw"          # "sdtw", "smooth", "sparse"
+  cost_function: "MSE"       # "MSE" (with zero-mean + L2) or "BCE"
+  zero_mean: true
+  l2_normalize: true
+  dedup_score: true          # Collapse repeated consecutive score frames to unique chord events
+  diag_weight: 0.5           # Initial weak diagonal guide (decays linearly to 0)
+  diag_warmup_epochs: 5
+  step_weights: [0.1, 1.0e+20, 1.0]  # SDTW-D-W: skip audio=0.1, skip score=1e20 (blocked), match=1.0
+  gamma: 0.1
+  normalization: "N"
+  backend: "cuda_cpp"
+
+training:
+  epochs: 40
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  grad_clip: 5.0
+  overfit_batches: 0
+  debug_every: 5             # Save 2x2 C/D/E/H PNGs (0 disables)
+
+checkpoint:
+  save_dir: "/scratch/yd3245/projects/DeepLearning/FinalProject/checkpoints/resnet_local"
+
+wandb:
+  enabled: true
+  entity: "yd3245-solo"
+  project: "quartset-ddtw"
+  run_name: "resnet-local-sdtw-dw"

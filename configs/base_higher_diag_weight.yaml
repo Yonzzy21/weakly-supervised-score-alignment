@@ -1,0 +1,54 @@
+# ==============================================================================
+# Base configuration for QuartSet ResNetCRNN + dDTW experiments
+# Copy this file for new runs:
+#   cp configs/base_config.yaml configs/my_exp.yaml
+#   sbatch train.sbatch configs/my_exp.yaml
+# ==============================================================================
+
+seed: 42
+
+data:
+  data_root: "/scratch/yd3245/projects/DeepLearning/FinalProject/data"
+  target_mode: "chroma"          # "chroma" (12) or "pianoroll" (88)
+  batch_size: 8
+  num_workers: 2
+
+model:
+  time_downsample: 1             # 1 (full ~23 ms frames) or 2 (~46 ms frames, half VRAM)
+  channels: [32, 64, 128, 128]
+  blocks_per_layer: [2, 2, 2, 2]
+  freq_bands_out: 4
+  rnn_hidden: 128
+  rnn_layers: 2
+  dropout: 0.2
+  shortcut_type: "avgpool"       # "avgpool" or "conv"
+
+loss:
+  loss_type: "sdtw"              # "sdtw", "smooth", or "sparse"
+  cost_function: "MSE"           # "MSE" or "BCE"
+  zero_mean: true                # Subtract per-frame mean (Pearson cosine -> kills constant-output bias)
+  l2_normalize: true             # L2-normalizes X and Y (MSE -> 2*(1-cos))
+  dedup_score: true              # Collapse repeated consecutive chord frames (from dDTW_CTC)
+  diag_weight: 5.0              # Light diagonal guide (decays linearly to 0.0)
+  diag_warmup_epochs: 10         # Epochs over which diag_weight decays to 0.0
+  step_weights: [0.1, 1.0e+20, 1.0]  # SDTW-D-W: cheap hold [1,0]=0.1, forbid target skip [0,1]=1e20
+  gamma: 0.1                     # Softmin temperature
+  normalization: "N"             # "N", "M", "NM", or "none"
+  backend: "cuda_cpp"            # "auto", "cuda_cpp", "torch", or "cpu_numba"
+
+training:
+  epochs: 40
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  grad_clip: 5.0
+  overfit_batches: 0             # >0 freezes N batches for quick sanity checks
+  debug_every: 5                 # Save C/D/E/H diagnostic plots every N epochs (0 disables)
+
+checkpoint:
+  save_dir: "/scratch/yd3245/projects/DeepLearning/FinalProject/checkpoints/higher_diag_weight"
+
+wandb:
+  enabled: true
+  entity: "yd3245-solo"          # "yd3245-solo" or "the_distillers"
+  project: "quartset-ddtw"
+  run_name: "higher_diag_weight"

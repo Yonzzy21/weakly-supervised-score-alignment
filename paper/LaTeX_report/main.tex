@@ -1,0 +1,262 @@
+% =====================================================================
+%  Deep Learning Final Project Report -- Scaffold & Template
+%  Weakly-Supervised Audio-to-Score Alignment with Differentiable DTW
+%
+%  Red text (\todo{...}) = placeholders to fill/verify before submission.
+% =====================================================================
+
+\documentclass[11pt]{article}
+
+\usepackage[margin=0.9in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{flafter}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+
+\graphicspath{{figures/}}
+
+% --- Writing aids (remove \todo before final submission) ---------------
+\newcommand{\todo}[1]{{\color{red}\textbf{[TODO: #1]}}}
+
+% --- Title -------------------------------------------------------------
+\title{Towards Scalable String Quartet Data: Weakly-Supervised Audio-to-Score Alignment Using Differentiable DTW}
+
+\author{
+  Jonathan David \quad \texttt{yd3245}
+  % \and \todo{Co-author Name \quad \texttt{netid}}
+}
+
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{center}
+  \textbf{Code:} \url{https://github.com/Yonzzy21/weakly-supervised-score-alignment}
+\end{center}
+
+% =====================================================================
+\begin{abstract}
+This paper addresses the task of weakly-supervised audio-to-score alignment on live string quartet recordings without frame-level timestamp labels. Using Differentiable Dynamic Time Warping (\texttt{dDTW}), a strictly local 2D ResNet encoder with padding-invariant \texttt{PerFrameGroupNorm} is trained on an audited, deduplicated split of the QuartSet corpus and benchmarked on full-movement subsequence localization (\texttt{subSDTW}) against a classical CQT-chroma baseline across 8 unseen movements (74 unique excerpts). The 2D ResNet achieves up to $93.2\%$ repeat-aware Hit@0.5 ($0.832$ mean IoU, $0.25$\,s median error) versus CQT-chroma's best $87.8\%$ ($0.796$ mean IoU at $W_M=2.0$), and shows clear robustness on challenging recordings where \texttt{chroma\_cqt} fails completely. At the same time, an ablation over inference step weights shows that tuning \texttt{subSDTW} hyperparameters narrows much of the average gap ($79.7\% \rightarrow 87.8\%$ Hit@0.5 for the baseline), indicating that carefully tuned signal-processing alignment remains competitive and warrants further study.
+\end{abstract}
+
+% =====================================================================
+\section{Introduction}
+\label{sec:intro}
+
+The task of audio-score alignment is aligning a symbolic representation of music (sheet music, MIDI, or digital formats such as \texttt{MusicXML} or \texttt{.krn} files) with an audio representation (live recordings or MIDI-synthesized audio). 
+
+This task has traditionally been tackled using the signal-processing method Dynamic Time Warping (DTW)~\citep{muller2021fmp}, and recently Johannes Zeitler and Meinard M{\"u}ller introduced Differentiable Dynamic Time Warping (\texttt{dDTW})~\citep{zeitler2026unified,zeitler2026ddtw}, which enables training deep-learning models end-to-end with a DTW-based loss. Following this, this paper evaluates and compares a pure signal-processing baseline against a deep-learning approach on QuartSet~\citep{rumbold2025quartset}, a recent dataset of \texttt{.krn} scores paired with live string quartet audio recordings. While QuartSet was manually curated by cutting score excerpts and matching audio snippets, combining DTW with its differentiable deep-learning counterpart enables scalable alignment and segmentation of existing full-length scores and recordings, paving a path for more data that will benefit downstream tasks such as score-assisted source separation and automatic music transcription.
+\begin{enumerate}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{Task Formulation:} Strongly supervised approaches require scarce millisecond-level note timestamps (for example, the MusicNet~\citep{thickstun2017learning} dataset provides \texttt{.csv} files with note onset/offset labels $y$). Instead, frame-level pitch-class representations are trained using only weak, unaligned excerpt-level \texttt{(audio, .krn)} pairs via Soft-DTW (\texttt{SDTW}), and the learned encoder is evaluated on cross-modal subsequence localization (\texttt{subSDTW}) to identify where a score snippet appears in full-movement audio (Section~\ref{sec:task}).
+  \item \textbf{Data \& Dataset Audit:} Experiments are conducted on the QuartSet string quartet corpus~\citep{rumbold2025quartset} using movement-grouped splits, an 8-movement full-recording benchmark, and a dataset quality audit (Section~\ref{sec:data}).
+
+  \item \textbf{Architecture \& Optimization:} A strictly local 2D ResNet encoder with \texttt{PerFrameGroupNorm} is introduced to eliminate the global key-averaging collapse observed in globally connected \texttt{BiGRU} and time-wide normalization baselines done during experimenting with different architectures. Trained stably using zero-mean L2-normalized MSE, consecutive score deduplication, asymmetric weighted \texttt{SDTW} step weights, and a decaying diagonal warmup (Section~\ref{sec:method}).
+  \item \textbf{Evaluation:} Full-movement subsequence localization is benchmarked across 8 unseen test movements (74 unique excerpts): hidden audio excerpts are cross-correlated with the full recording solely to establish ground-truth timestamps, while the \texttt{.krn} score queries are aligned via the same \texttt{subSDTW} pipeline against both the learned 2D ResNet chroma and a CQT-chroma DSP baseline under two tests: strict and repeat-aware grading, with an inference step-weight ablation (Section~\ref{sec:results}).
+\end{enumerate}
+
+% =====================================================================
+\section{Task Formulation}
+\label{sec:task}
+
+\subsection{Problem Setup}
+Given a score excerpt, locating its corresponding passage in a full-movement audio recording can be challenging and time-consuming, even for experienced musicians. Both representations encode the same musical material, but in different modalities: a symbolic score lacks explicit wall-clock timestamps and can be interpreted across different tempi, with expressive variations such as rubato, articulation, and written repeats. While datasets such as QuartSet~\citep{rumbold2025quartset} were segmented manually, automating this cross-modal alignment can be beneficial for downstream tasks, and is formulated as follows:
+\begin{itemize}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{Audio input sequence:} $X \in \mathbb{R}^{N \times F}$, representing $N$ log-CQT spectral frames across $F$ frequency bins sampled at uniform hop duration $\Delta t$.
+  \item \textbf{Symbolic score target:} $Y \in \{0, 1\}^{M \times D}$, representing $M$ quantized score frames (e.g., $0.25$ quarter-beats per frame) over $D$ pitch classes ($D=12$ chroma or $D=70$ MIDI pitch range).
+  \item \textbf{Weak supervision constraint:} During training, audio and score sequences are paired only at the excerpt level without framewise timestamp correspondences ($N \neq M$, with unknown tempo and expressive rubato).
+\end{itemize}
+
+\subsection{Training and Inference Task}
+\begin{itemize}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{Training objective (weakly supervised):} A local frame encoder $f_\theta(X) \rightarrow \hat{X} \in [0, 1]^{N' \times D}$ is trained end-to-end via Soft-DTW ($\mathcal{L}_{\mathrm{SDTW}}(\hat{X}, Y)$) \citep{zeitler2026unified,zeitler2026ddtw}.
+  \item \textbf{Inference Task --- Excerpt Score $\rightarrow$ Full Audio (\texttt{subSDTW}):} Given a short symbolic snippet $Y_{\text{snip}}$ and full-movement audio $X_{\text{full}}$, predict the matching time span $[t_{\text{start}}, t_{\text{end}}]$ via subsequence Soft-DTW (\texttt{subSDTW}), comparing the learned encoder outputs $f_\theta(X_{\text{full}})$ against a DSP CQT-chroma baseline.
+\end{itemize}
+
+% =====================================================================
+\section{Data}
+\label{sec:data}
+
+\subsection{QuartSet Corpus and Preprocessing}
+\label{sec:quartset}
+QuartSet~\citep{rumbold2025quartset} is a collection of real string quartet recordings and their corresponding scores using open-sourced \texttt{.krn} notation from the humdrum-data repository\footnote{\url{https://github.com/humdrum-tools/humdrum-data}}. This format contains dynamics, articulation, and ornament markings as well as the notes themselves. Its main motivation was to enable finer aspects of real performance, both score-wise and using real recordings (and not audio rendered from MIDI). It is derived from MusicNet~\citep{thickstun2017learning}, a collection of freely-licensed classical music recordings. The dataset contains ten excerpts per piece, each 3--12 measures in length. All audio tracks are mono \texttt{.wav} files.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.52\textwidth]{krn_vis.png}
+    \caption{A visualization of the \texttt{.krn} format, excerpt \texttt{1788-0.krn}, the beginning of Mozart String Quartet No.~19 in C Major, 1st movement. On the left, the text that contains the notes, dynamics, and bars. On the right, a visual rendering of the file.}
+    \label{fig:krn-vis}
+\end{figure}
+
+\begin{itemize}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{Audio features:} Each recording is converted to mono, resampled to 22,050\,Hz, and transformed into log-magnitude CQT features ($\log(1 + |X_{\mathrm{CQT}}|)$) using a hop length of 512 samples ($\approx 23.2$\,ms per frame), 48 bins per octave (quarter-semitone resolution), and 6 octaves starting from C2 (MIDI~36, the cello's lowest open string) up to B7 (MIDI~107, 288 bins total). Each frequency bin is then z-score normalized across time to remove recording-specific loudness and spectral tilt.  
+  \item \textbf{Score representation:} Each Humdrum \texttt{.krn} score is parsed via \texttt{music21} and quantized onto a 0.25-quarter-beat (16th-note) grid of $M = \lceil L / 0.25 \rceil$ frames (where $L$ is the symbolic duration of the \texttt{.krn} excerpt in quarter-notes). All note and chord events across the four quartet voices are projected into 12-dimensional pitch-class bins (\texttt{C}--\texttt{B}) over their symbolic $[t_{\mathrm{start}}, t_{\mathrm{end}})$ frame spans and binarized into multi-hot targets $Y \in \{0, 1\}^{M \times 12}$ (with an optional 70-key \texttt{C2}--\texttt{A7} piano-roll mode and extracted measure boundaries). Each 12-dimensional frame vector represents the symbolic chroma feature of the score.
+\end{itemize}
+
+\subsection{Movement-Grouped Splits and Full-Movement Test Benchmark}
+\label{sec:splits}
+To prevent recording or performance leakage across splits, QuartSet excerpts are grouped by movement/composition (\texttt{Composer}, \texttt{Composition}, \texttt{Movement}, \texttt{Catalog No.}) and partitioned with a deterministic $70\% / 15\% / 15\%$ split (\texttt{seed=42}), yielding 36 training, 8 validation, and 8 test movements. For full-movement subsequence localization (\texttt{subSDTW}), the 8 held-out test movements are paired with their complete recordings (6 \texttt{.wav} files from MusicNet and 2 \texttt{.mp3} files from MuseOpen\footnote{\url{https://musopen.org/}}, spanning roughly 3--8.5~minutes per movement), without using any external MusicNet \texttt{.csv} note annotations in either the strict or repeat-aware evaluation.
+
+\subsection{Dataset Discrepancies and Quality Audit}
+\label{sec:audit}
+While running experiments, two dataset integrity issues plus a structural evaluation nuance were exposed:
+\begin{itemize}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{Within-movement duplicate excerpts:} 16 redundant \texttt{(WAV, KRN)} pairs in \texttt{train}, 1 in \texttt{val}, and 5 in \texttt{test}. Movement-grouped splitting prevents cross-split leakage, and deduplicating these copies removes within-split overweighting. \texttt{2432-7.wav} shares identical PCM samples with \texttt{2432-6.wav} despite differing \texttt{.krn} targets, and was removed as well.
+  \item \textbf{Musical repeats (\emph{Da Capo} / exposition repeats):} Written repeats in full movements (e.g., Dvo\v{r}\'ak Op.~96 Mvt.~3 \texttt{id 1932}, Beethoven Op.~135 Mvt.~2 \texttt{id 2432}, Beethoven Op.~18 \texttt{id 2494}) create valid repeated acoustic occurrences alongside strict single-cut grading, which led to two tests: a strict test against ground truth (using cross-correlation of snippet audio and full movement), and a test that includes repetition and counts them as well if the baseline or the model identifies these sections.
+\end{itemize}
+Removing all 23 non-unique rows yielded a clean 537-clip corpus (\texttt{374 train / 89 val / 74 test}) across the exact same \texttt{36 / 8 / 8} movements. This was the data used for training/validation/test.
+
+
+% =====================================================================
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Model Architecture (Local 2D ResNet)}
+\label{sec:arch}
+The proposed audio encoder is a strictly local 2D ResNet (1.37M parameters; Figure~\ref{fig:ModelDeepLearning}). Given a 288-bin log-CQT spectrogram, a $3\times 3$ stem convolution feeds four residual stages of two blocks each (widths $[32, 64, 128, 128]$). Stage~1 downsamples both frequency and time by $2\times$ ($\approx 46.4$\,ms per output frame), halving \texttt{SDTW} compute while staying finer than 16th-note score events; Stages~2--4 downsample only along frequency down to 18 bins. An adaptive average pool summarizes the remaining spectrum into 4 coarse register bands ($512$-D per frame), followed by a framewise MLP and sigmoid to predict chroma probabilities $\hat{X} \in (0, 1)^{N' \times 12}$.
+
+A key design constraint is keeping the temporal receptive field strictly local: across the stem and four stages, each output frame sees at most 65 input frames ($\approx 1.5$\,s). When a globally connected \texttt{BiGRU} was tested instead, weak clip-level \texttt{SDTW} supervision allowed the model to collapse frame predictions toward a clip-level average while bounding the receptive field forces each frame to represent only local pitch content.
+
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.90\textwidth]{ModelDeepLearning.png}
+    \caption{Architecture of the strictly local 2D ResNet encoder (1.37M parameters), mapping 288-bin log-CQT frames to 12-bin framewise chroma probabilities, and aggregating them into a pitch class/time representation.}
+    \label{fig:ModelDeepLearning}
+\end{figure}
+
+
+
+
+\paragraph{PerFrameGroupNorm.} Because excerpt lengths vary from 4--59\,s, mini-batches are zero-padded to the longest clip in each batch. Unlike standard 2D \texttt{nn.GroupNorm}, which averages over $(C/G, F, T)$ and mixes statistics across the entire clip, \texttt{PerFrameGroupNorm} partitions the $C$ channels into $G=8$ groups and normalizes each group independently over $(C/G, F)$ at every frame $t$, followed by zero-masking padded frames (Figure~\ref{fig:groupnorm-diff}). This keeps every frame strictly invariant to clip duration and batch padding. Setting $G=1$ recovers the per-frame \texttt{LayerNorm} over $(C, F)$ used in the \texttt{dDTW} CNN baseline~\citep{zeitler2026ddtw}, whereas $G=8$ lets distinct channel subsets normalize independently.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.78\textwidth]{groupnorm_diff.drawio.png}
+    \caption{Comparison between standard 2D \texttt{nn.GroupNorm} (left), which computes a single mean and variance across $(C/G, F, T)$ and mixes statistics across the entire clip, and \texttt{PerFrameGroupNorm} (right), which normalizes $(C/G, F)$ independently at each frame $t$ and masks padded frames to zero.}
+    \label{fig:groupnorm-diff}
+\end{figure}
+
+\subsection{Differentiable DTW Loss and Training Remedies}
+\label{sec:loss}
+Training an encoder end-to-end with Soft-DTW under weak clip-level supervision required several stabilization choices:
+\begin{itemize}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{Zero-mean $\ell_2$-normalized MSE cost:} Rather than raw framewise BCE, both predicted chroma $\hat{X}$ and score targets $Y$ are zero-mean centered and $\ell_2$-normalized per frame before computing pairwise squared Euclidean distance $C_{n,m} = \|\tilde{x}_n - \tilde{y}_m\|_2^2 = 2(1 - \cos(\tilde{x}_n, \tilde{y}_m))$.
+  \item \textbf{Score deduplication and weighted \texttt{SDTW}:} Consecutive identical score frames are collapsed during training ($N' \ge M_{\mathrm{dedup}}$), enabling asymmetric step weights $[w_N, w_M, w_D] = [0.1, 10^{20}, 1.0]$~\citep{zeitler2026unified,muller2021fmp}. This forbids skipping score events vertically while keeping horizontal audio steps cheap for sustained notes.
+  \item \textbf{Decaying diagonal warmup:} For the first 5~epochs, a soft diagonal penalty linearly decays from $0.5$ to $0.0$, preventing boundary-edge warping early in training (quickly diverging into an easy path from initialization).
+  \item \textbf{Length-normalized \texttt{SDTW}:} Pairwise costs are aggregated using Soft-DTW ($\gamma = 0.1$) normalized by audio length $N'$.
+\end{itemize}
+
+\subsection{Baselines and Inference Setup}
+\label{sec:baselines}
+At inference time, each full-movement test recording is resampled to 22,050\,Hz mono and evaluated identically by two methods on the same $N'$-frame temporal grid ($\approx 46.4$\,ms per frame):
+\begin{itemize}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{2D ResNet:} Extracts the 288-bin per-bin z-scored log-CQT over the full movement and runs a single forward pass to obtain $\hat{X}_{\mathrm{full}} \in (0, 1)^{N' \times 12}$.
+  \item \textbf{CQT-chroma (DSP baseline):} Computes \texttt{librosa.feature.chroma\_cqt} directly from the 22,050\,Hz waveform using the identical CQT grid (\texttt{fmin=C2}, 6~octaves, 48~bins/octave, hop~512, 12~pitch classes) and mean-pools consecutive frame pairs to match $N'$.
+\end{itemize}
+For each test excerpt, the un-deduplicated \texttt{.krn} score $Y_{\mathrm{snip}} \in \{0, 1\}^{M_{\mathrm{raw}} \times 12}$ is compared against $\hat{X}_{\mathrm{full}}$ (or the DSP chroma) using the same zero-mean, $\ell_2$-normalized MSE pairwise cost matrix $C \in \mathbb{R}^{N' \times M_{\mathrm{raw}}}$. Subsequence localization is performed via \texttt{subSDTW} with step weights $[w_N, W_M, w_D] = [0.1, W_M, 1.0]$, sweeping $W_M \in \{1.0, 2.0, 3.0, 5.0\}$. From the backtracked alignment matrix $E$, the predicted span $[t_{\mathrm{start}}, t_{\mathrm{end}}]$ is taken from the earliest and latest matched audio frames ($\min n$ and $\max n + 1$ with $E_{n,m} > 0$) multiplied by the frame duration.
+
+Ground-truth intervals $[g_{\mathrm{start}}, g_{\mathrm{end}}]$ are obtained solely by matching each held-out snippet \texttt{.wav} against its full movement via $20\times$-decimated normalized cross-correlation (NCC). Under \textbf{strict} grading, predictions are scored only against $[g_{\mathrm{start}}, g_{\mathrm{end}}]$, and under \textbf{repeat-aware} grading, additional written repeats in the movement are detected via sliding chroma cosine similarity ($\ge 0.72$, separated by $\ge 15$\,s) and each prediction is graded against its closest matching occurrence.
+
+% =====================================================================
+\section{Experiments and Results}
+\label{sec:results}
+
+\subsection{Experimental Setup and Training Efficiency}
+All experiments are run on a single NVIDIA L40S GPU (46\,GB VRAM) using PyTorch~2.11.0 (CUDA~12.8) and the CUDA C++ backend of \texttt{dDTW}. The 1.37M-parameter 2D ResNet (with $2\times$ temporal downsampling, $G=8$ normalization groups, and head dropout $0.2$) is trained for 80 epochs (seed~42, batch size~8) on the deduplicated QuartSet split (\texttt{374 train / 89 val / 74 test}) using \texttt{AdamW} ($\text{lr}=3\times 10^{-4}$, weight decay $10^{-4}$, gradient norm clipped at $5.0$) with a cosine annealing learning-rate schedule (\texttt{CosineAnnealingLR}) decaying to zero. Training took roughly 17\,minutes total for 80 epochs (reaching best validation loss $0.0662$).
+
+\subsection{Full-Movement Subsequence Localization (\texttt{subSDTW})}
+\begin{figure}[t!]
+  \centering
+  \includegraphics[width=0.75\linewidth]{compare_model_vs_cqt_2383_0.png}
+  \caption{Qualitative feature comparison on test excerpt \texttt{2383-0} (strict $\text{IoU}=0.93$ for the 2D ResNet vs.\ $0.00$ for CQT-chroma). From top to bottom: (1) 288-bin z-scored log-CQT input, (2) \texttt{librosa.feature.chroma\_cqt} baseline, (3) 2D ResNet sigmoid chroma output $f_\theta(X)$, and (4) the unaligned \texttt{.krn} target on a 16th-note grid. The 2D ResNet recovers the true pitch classes (\texttt{A\#}, \texttt{D\#+C}, \texttt{F\#}, \texttt{G\#}) while CQT-chroma exhibits a semitone shift that caused it to fail completely on this excerpt.}
+  \label{fig:qual-2383}
+\end{figure}
+
+Localization accuracy between each predicted span $[t_{\mathrm{start}}, t_{\mathrm{end}}]$ and its ground-truth span $[g_{\mathrm{start}}, g_{\mathrm{end}}]$ is measured using four metrics across the 74 unique test clips:
+\begin{itemize}
+  \setlength{\itemsep}{2pt}
+  \item \textbf{IoU (Mean / Median):} Normalized temporal overlap between the predicted span $P = [t_{\mathrm{start}}, t_{\mathrm{end}}]$ and ground-truth span $G = [g_{\mathrm{start}}, g_{\mathrm{end}}]$, defined as $|P \cap G| / |P \cup G|$ ($0$ for no overlap, $1$ for an exact match). Under repeat-aware grading, the score is the maximum overlap across the primary occurrence and any acoustically verified musical repeats in the movement.
+  \item \textbf{Hit@0.5:} Percentage of test clips achieving at least $50\%$ normalized temporal overlap ($\mathrm{IoU} \ge 0.5$).
+  \item \textbf{Median Err (s):} Median absolute midpoint error, $\left|\frac{t_{\mathrm{start}}+t_{\mathrm{end}}}{2} - \frac{g_{\mathrm{start}}+g_{\mathrm{end}}}{2}\right|$, in seconds (measured against the matched occurrence in repeat-aware grading).
+\end{itemize}
+
+The 2D ResNet is evaluated against the CQT-chroma baseline across all 8 unseen test movements (\texttt{74} unique clips) under both strict single-occurrence grading and repeat-aware grading (Table~\ref{tab:subseq}), along with an inference sensitivity ablation ($W_M \in \{1.0, 2.0, 5.0\}$). 
+This also indicates that inference-time hyperparameter tuning can substantially improve the DSP baseline and warrants further investigation.
+
+
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+Method / Regime & Hit@0.5 $\uparrow$ & Mean IoU $\uparrow$ & Median IoU $\uparrow$ & Median Err (s) $\downarrow$ \\
+\midrule
+CQT-chroma (Strict, $W_M=1.0$)    & 67.6\% & 0.590 & 0.787 & 0.97 \\
+2D ResNet (Strict, $W_M=1.0$)     & \textbf{77.0\%} & \textbf{0.696} & \textbf{0.900} & \textbf{0.34} \\
+\midrule
+CQT-chroma (Repeat, $W_M=1.0$)    & 79.7\% & 0.705 & 0.831 & 0.54 \\
+2D ResNet (Repeat, $W_M=1.0$)     & \textbf{90.5\%} & \textbf{0.824} & \textbf{0.920} & \textbf{0.25} \\
+\cmidrule(lr){1-5}
+CQT-chroma (Repeat, $W_M=2.0$)    & 87.8\% & 0.796 & 0.914 & \textbf{0.25} \\
+2D ResNet (Repeat, $W_M=2.0$)     & \textbf{91.9\%} & \textbf{0.832} & \textbf{0.930} & \textbf{0.25} \\
+\cmidrule(lr){1-5}
+CQT-chroma (Repeat, $W_M=5.0$)    & 86.5\% & 0.783 & 0.917 & \textbf{0.23} \\
+2D ResNet (Repeat, $W_M=5.0$)     & \textbf{93.2\%} & \textbf{0.832} & \textbf{0.932} & 0.25 \\
+\bottomrule
+\end{tabular}
+\caption{Strict and repeat-aware \texttt{subSDTW} subsequence localization across all 8 unseen test movements and $W_M$ ablation.}
+\label{tab:subseq}
+\end{table}
+
+Figure~\ref{fig:qual-2383} illustrates why the 2D ResNet outperforms the DSP baseline on challenging recordings: on \texttt{2383-0}, the 2D ResNet produces sparse activations matching the symbolic score, whereas CQT-chroma is shifted and smeared, causing \texttt{subSDTW} at $W_M=1.0$ to collapse onto an unrelated 3.2\,s region (\texttt{IoU=0.00}). At the same time, the $W_M$ ablation in Table~\ref{tab:subseq} shows that inference-time \texttt{subSDTW} hyperparameters strongly affect alignment quality: raising $W_M$ from $1.0$ to $2.0$ prevents vertical path collapse and lifts CQT-chroma from $79.7\%$ to $87.8\%$ repeat-aware Hit@0.5, suggesting that further tuning of \texttt{subSDTW} step weights, $\gamma$, or tempo/duration constraints could also improve baseline localization, though the 2D ResNet remains ahead across every tested configuration. For this excerpt, CQT-chroma does not manage to match the score across all tested $W_M$.
+
+% =====================================================================
+\section{Conclusion and Future Work}
+\label{sec:conclusion}
+
+This work benchmarks a strictly local 2D ResNet with \texttt{PerFrameGroupNorm}, trained end-to-end using a normalized, deduplicated Soft-DTW (\texttt{SDTW}) loss, against \texttt{subSDTW} with CQT-chroma features. By optimizing directly over all monotonic alignments via \texttt{SDTW}, the model learns polyphonic pitch-class representations from weak, unaligned \texttt{(audio, .krn)} pairs alone. On the audited QuartSet benchmark, the learned encoder reaches $93.2\%$ repeat-aware Hit@0.5 ($0.832$ mean IoU) versus CQT-chroma's best $87.8\%$ ($0.796$ mean IoU at $W_M=2.0$), showing clear robustness on excerpts that the baseline failed in. The work also highlights that tuned \texttt{subSDTW} inference parameters narrow much of the average gap. Future extensions include further hyperparameter tuning during training (such as $\gamma$ and DTW step weights), inference-time parameter optimization, and extending from 12-bin chroma to 70-key MIDI piano-roll targets to reduce pitch-class ambiguity. 
+
+
+% =====================================================================
+\bibliographystyle{unsrtnat}
+{\small\bibliography{references}}
+
+% =====================================================================
+\clearpage
+\appendix
+\section*{Appendix: Per-Movement Localization Plots}
+\label{sec:appendix}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{eval_strict_80ep.png}
+  \caption{Strict repeat-free \texttt{subSDTW} localization across all 8 unseen test movements (80-epoch 2D ResNet vs.\ CQT-chroma at $W_M=1.0$).}
+  \label{fig:app-strict}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\textwidth]{eval_repeat_80ep.png}
+  \caption{Repeat-aware \texttt{subSDTW} localization across all 8 unseen test movements (80-epoch 2D ResNet vs.\ CQT-chroma at $W_M=1.0$), showing detected musical repeats (dashed green).}
+  \label{fig:app-repeat}
+\end{figure}
+
+\end{document}

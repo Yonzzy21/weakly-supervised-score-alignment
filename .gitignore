@@ -1,0 +1,8 @@
+/testing
+/data
+*.sbatch
+/checkpoints
+**/__pycache__
+/logs  
+/wandb
+PLAN.md

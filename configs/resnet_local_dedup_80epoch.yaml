@@ -1,0 +1,50 @@
+# Local 2D ResNet + dDTW on deduplicated QuartSet (drops 22 duplicates + mispaired 2432-7).
+# Submit with: sbatch train.sbatch /scratch/yd3245/projects/DeepLearning/FinalProject/configs/resnet_local_dedup.yaml
+
+seed: 42
+
+data:
+  data_root: "/scratch/yd3245/projects/DeepLearning/FinalProject/data"
+  target_mode: "chroma"
+  dedup_dataset: true        # Keep audit_status == "unique" (train=374, val=89, test=74)
+  batch_size: 8
+  num_workers: 2
+
+model:
+  time_downsample: 2
+  channels: [32, 64, 128, 128]
+  blocks_per_layer: [2, 2, 2, 2]
+  freq_bands_out: 4
+  head_dim: 128
+  dropout: 0.2
+  norm_groups: 8
+
+loss:
+  loss_type: "sdtw"
+  cost_function: "MSE"
+  zero_mean: true
+  l2_normalize: true
+  dedup_score: true
+  diag_weight: 0.5
+  diag_warmup_epochs: 5
+  step_weights: [0.1, 1.0e+20, 1.0]
+  gamma: 0.1
+  normalization: "N"
+  backend: "cuda_cpp"
+
+training:
+  epochs: 80
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  grad_clip: 5.0
+  overfit_batches: 0
+  debug_every: 5
+
+checkpoint:
+  save_dir: "/scratch/yd3245/projects/DeepLearning/FinalProject/checkpoints/resnet_local_dedup_80epoch"
+
+wandb:
+  enabled: true
+  entity: "yd3245-solo"
+  project: "quartset-ddtw"
+  run_name: "resnet-local-sdtw-dw-dedup-80epoch"
